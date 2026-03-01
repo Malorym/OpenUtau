@@ -104,11 +104,14 @@ namespace OpenUtau.Core {
         public readonly int playPosTick;
         public readonly bool waitingRendering;
         public readonly bool pause;
+        public readonly bool resetByProjectLoad;
         public override bool Silent => true;
-        public SetPlayPosTickNotification(int tick, bool waitingRendering = false, bool pause = false) {
+        public SetPlayPosTickNotification(int tick, bool waitingRendering = false, bool pause = false,
+            bool resetByProjectLoad = false) {
             playPosTick = tick;
             this.waitingRendering = waitingRendering;
             this.pause = pause;
+            this.resetByProjectLoad = resetByProjectLoad;
         }
         public override string ToString() => $"Set play position to tick {playPosTick}";
     }

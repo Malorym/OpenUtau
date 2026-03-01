@@ -77,6 +77,13 @@
             <MenuItem Header="{DynamicResource menu.tools.wavtoolresampler.install}" Click="OnMenuInstallWavtoolResampler"/>
             <MenuItem Header="{DynamicResource menu.tools.packages}" Click="OnMenuPackageManager"/>
             <MenuItem Header="{DynamicResource menu.tools.prefs}" Click="OnMenuPreferences"/>
+            <MenuItem Header="-" Height="1"/>
+            <MenuItem Header="Collab">
+              <MenuItem Header="Host Local Session" Click="OnMenuCollabHost"/>
+              <MenuItem Header="Copy Join Address" Click="OnMenuCollabCopyAddress"/>
+              <MenuItem Header="Join Local Session" Click="OnMenuCollabJoin"/>
+              <MenuItem Header="Leave Session" Click="OnMenuCollabLeave"/>
+            </MenuItem>
           </MenuItem>
           <MenuItem Header="{DynamicResource menu.help}">
             <MenuItem Header="{DynamicResource menu.help.wiki}" Click="OnMenuWiki"/>
@@ -383,6 +390,14 @@
               </ContextMenu>
             </c:PartsCanvas.ContextMenu>
           </c:PartsCanvas>
+            <c:CollaboratorCursorOverlay Grid.Row="2" Grid.Column="1"
+                       DataContext="{Binding TracksViewModel}"
+                       TickWidth="{Binding TickWidth}"
+                       TrackHeight="{Binding TrackHeight}"
+                       TickOffset="{Binding TickOffset}"
+                       TrackOffset="{Binding TrackOffset}"
+                       UsePartTickBase="False"
+                       IsHitTestVisible="False"/>
           <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent"
                   BoxShadow="inset 0 0 5 1 #3F000000" ClipToBounds="True" IsHitTestVisible="False">
             <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="10,5"
@@ -396,7 +411,10 @@
           <GridSplitter Grid.Row="3" Grid.ColumnSpan="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                         Background="{DynamicResource SystemControlBackgroundAltHighBrush}" Focusable="False" Cursor="SizeNorthSouth" IsVisible="{Binding ShowPianoRoll}"/>
           <ContentControl Name="PianoRollContainer" Grid.Row="4" Grid.ColumnSpan="3" Margin="0,-5" Padding="0,5"/>
-          <TextBlock Grid.Row="5" Grid.ColumnSpan="3" HorizontalAlignment="Stretch" Height="20" Margin="4,4,4,0" Text="{Binding ProgressText}"/>
+          <Grid Grid.Row="5" Grid.ColumnSpan="3" Margin="4,4,4,0" Height="20" ColumnDefinitions="*,Auto" IsHitTestVisible="False">
+            <TextBlock Grid.Column="0" HorizontalAlignment="Stretch" Text="{Binding ProgressText}"/>
+            <TextBlock Grid.Column="1" HorizontalAlignment="Right" Margin="12,0,0,0" Text="{Binding CollaborationStatus}"/>
+          </Grid>
           <ProgressBar Grid.Row="6" Grid.ColumnSpan="3" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Value="{Binding Progress}"/>
         </Grid>
       </Carousel>

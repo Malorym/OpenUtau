@@ -402,7 +402,7 @@ namespace OpenUtau.Core {
             } else if (cmd is LoadProjectNotification) {
                 StopPlayback();
                 renderCancellation?.Cancel();
-                DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(0));
+                DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(0, resetByProjectLoad: true));
             }
             if (cmd is PreRenderNotification || cmd is LoadProjectNotification) {
                 if (Util.Preferences.Default.PreRender) {

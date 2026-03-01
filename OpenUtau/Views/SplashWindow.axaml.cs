@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Collaboration;
 using Serilog;
 
 namespace OpenUtau.App.Views {
@@ -40,6 +41,7 @@ namespace OpenUtau.App.Views {
                 SingerManager.Inst.Initialize();
                 DocManager.Inst.Initialize(mainThread, mainScheduler);
                 DocManager.Inst.PostOnUIThread = action => Avalonia.Threading.Dispatcher.UIThread.Post(action);
+                CollaborationManager.Inst.Initialize();
                 Log.Information("Initialized OpenUtau.");
                 InitAudio();
             }).ContinueWith(t => {

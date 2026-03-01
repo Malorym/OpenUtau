@@ -13,6 +13,7 @@ using Avalonia.Interactivity;
 using OpenUtau.App.ViewModels;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
+using OpenUtau.Core.Collaboration;
 using OpenUtau.Core.Editing;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -530,6 +531,7 @@ namespace OpenUtau.App.Controls {
                 ViewModel.NotesViewModel.PointToLineTick(point.Position, out int left, out int right);
                 int tick = left + ViewModel.NotesViewModel.Part?.position ?? 0;
                 ViewModel.PlaybackViewModel?.MovePlayPos(tick);
+                PublishPresenceCursor(control, point.Position, includeTone: false, includeTrackPosition: false, isClicking: true);
             }
             LyricBox?.EndEdit();
         }
@@ -537,6 +539,8 @@ namespace OpenUtau.App.Controls {
         public void TimelinePointerMoved(object sender, PointerEventArgs args) {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
+            PublishPresenceCursor(control, point.Position, includeTone: false, includeTrackPosition: false,
+                isClicking: point.Properties.IsLeftButtonPressed);
             if (point.Properties.IsLeftButtonPressed) {
                 ViewModel.NotesViewModel.PointToLineTick(point.Position, out int left, out int right);
                 int tick = left + ViewModel.NotesViewModel.Part?.position ?? 0;
@@ -546,6 +550,8 @@ namespace OpenUtau.App.Controls {
 
         public void TimelinePointerReleased(object sender, PointerReleasedEventArgs args) {
             args.Pointer.Capture(null);
+            CollaborationManager.Inst.UpdateLocalCursor(trackNo: null, partNo: null, tick: null, tone: null,
+                isClicking: false);
         }
 
         public void NotesCanvasPointerPressed(object sender, PointerPressedEventArgs args) {
@@ -558,6 +564,7 @@ namespace OpenUtau.App.Controls {
             if (editState != null) {
                 return;
             }
+            PublishPresenceCursor(control, point.Position, includeTone: true, includeTrackPosition: true, isClicking: true);
             if (point.Properties.IsLeftButtonPressed) {
                 NotesCanvasLeftPointerPressed(control, point, args);
             } else if (point.Properties.IsRightButtonPressed) {
@@ -806,6 +813,8 @@ namespace OpenUtau.App.Controls {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
             args.Handled = true;
+            PublishPresenceCursor(control, point.Position, includeTone: true, includeTrackPosition: true,
+                isClicking: point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed);
             if (ValueTipCanvas != null) {
                 valueTipPointerPosition = args.GetCurrentPoint(ValueTipCanvas!).Position;
             }
@@ -848,6 +857,28 @@ namespace OpenUtau.App.Controls {
             Cursor = null;
         }
 
+        private void PublishPresenceCursor(Control control, Point position, bool includeTone, bool includeTrackPosition, bool? isClicking = null) {
+            var notesViewModel = ViewModel?.NotesViewModel;
+            if (notesViewModel == null || notesViewModel.Part == null) {
+                return;
+            }
+            var part = notesViewModel.Part;
+            int tickInPart = notesViewModel.PointToTick(position);
+            int tick = part.position + tickInPart;
+            int? tone = includeTone ? notesViewModel.PointToTone(position) : null;
+            int partNo = DocManager.Inst.Project.parts.IndexOf(part);
+            double? trackPosition = includeTrackPosition
+                ? position.Y / notesViewModel.TrackHeight + notesViewModel.TrackOffset
+                : null;
+            CollaborationManager.Inst.UpdateLocalCursor(
+                trackNo: part.trackNo,
+                partNo: partNo >= 0 ? partNo : null,
+                tick: tick,
+                tone: tone,
+                trackPosition: trackPosition,
+                isClicking: isClicking);
+        }
+
         public void NotesCanvasPointerReleased(object sender, PointerReleasedEventArgs args) {
             if (editState == null) {
                 return;
@@ -861,6 +892,8 @@ namespace OpenUtau.App.Controls {
             editState.End(point.Pointer, point.Position);
             editState = null;
             Cursor = null;
+            CollaborationManager.Inst.UpdateLocalCursor(trackNo: null, partNo: null, tick: null, tone: null,
+                isClicking: false);
         }
 
         public void NotesCanvasDoubleTapped(object sender, TappedEventArgs args) {

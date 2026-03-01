@@ -87,7 +87,7 @@ namespace OpenUtau.App.ViewModels {
                 this.RaisePropertyChanged(nameof(KeyName));
                 MessageBus.Current.SendMessage(new TimeAxisChangedEvent());
                 if (cmd is LoadProjectNotification) {
-                    DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(0));
+                    DocManager.Inst.ExecuteCmd(new SetPlayPosTickNotification(0, resetByProjectLoad: true));
                 }
             } else if (cmd is SeekPlayPosTickNotification ||
                 cmd is SetPlayPosTickNotification) {

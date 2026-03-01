@@ -6,6 +6,7 @@ using Avalonia;
 using DynamicData;
 using DynamicData.Binding;
 using OpenUtau.Core;
+using OpenUtau.Core.Collaboration;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using ReactiveUI;
@@ -258,6 +259,7 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void DeselectParts() {
+            ReleasePartLocks(SelectedParts);
             SelectedParts.Clear();
             TempSelectedParts.Clear();
             MessageBus.Current.SendMessage(
@@ -268,6 +270,7 @@ namespace OpenUtau.App.ViewModels {
         public void SelectPart(UPart part) {
             TempSelectedParts.Clear();
             SelectedParts.Add(part);
+            AcquirePartLocks(SelectedParts);
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
                     SelectedParts.ToArray(), TempSelectedParts.ToArray()));
@@ -277,6 +280,7 @@ namespace OpenUtau.App.ViewModels {
             var project = DocManager.Inst.Project;
             DeselectParts();
             SelectedParts.AddRange(project.parts);
+            AcquirePartLocks(SelectedParts);
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
                     SelectedParts.ToArray(), TempSelectedParts.ToArray()));
@@ -299,6 +303,7 @@ namespace OpenUtau.App.ViewModels {
             var newSelection = SelectedParts.Union(TempSelectedParts).ToList();
             SelectedParts.Clear();
             SelectedParts.AddRange(newSelection);
+            AcquirePartLocks(SelectedParts);
             TempSelectedParts.Clear();
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
@@ -311,6 +316,7 @@ namespace OpenUtau.App.ViewModels {
             }
             DocManager.Inst.StartUndoGroup("command.part.delete");
             var selectedParts = SelectedParts.ToArray();
+            ReleasePartLocks(selectedParts);
             foreach (var part in selectedParts) {
                 DocManager.Inst.ExecuteCmd(new RemovePartCommand(Project, part));
             }
@@ -329,6 +335,7 @@ namespace OpenUtau.App.ViewModels {
                 DocManager.Inst.PartsClipboard = SelectedParts.Select(part => part.Clone()).ToList();
                 DocManager.Inst.StartUndoGroup("command.part.delete");
                 var toRemove = new List<UPart>(SelectedParts);
+                ReleasePartLocks(toRemove);
                 SelectedParts.Clear();
                 foreach (var part in toRemove) {
                     DocManager.Inst.ExecuteCmd(new RemovePartCommand(Project, part));
@@ -368,6 +375,18 @@ namespace OpenUtau.App.ViewModels {
             MessageBus.Current.SendMessage(
                 new PartsSelectionEvent(
                     SelectedParts.ToArray(), TempSelectedParts.ToArray()));
+        }
+
+        private void AcquirePartLocks(IEnumerable<UPart> parts) {
+            foreach (var part in parts) {
+                CollaborationManager.Inst.TryAcquirePartLock(CollaborationManager.ToPartKey(part), out _);
+            }
+        }
+
+        private void ReleasePartLocks(IEnumerable<UPart> parts) {
+            foreach (var part in parts) {
+                CollaborationManager.Inst.ReleasePartLock(CollaborationManager.ToPartKey(part));
+            }
         }
 
 

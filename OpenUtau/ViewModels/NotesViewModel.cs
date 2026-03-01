@@ -5,9 +5,11 @@ using System.Linq;
 using System.Numerics;
 using System.Reactive;
 using System.Reactive.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using DynamicData;
@@ -114,6 +116,7 @@ namespace OpenUtau.App.ViewModels {
         private int _lastNoteLength = 480;
         private string? portraitSource;
         private readonly object portraitLock = new object();
+        private int viewportRestoreVersion;
         private int userSnapDiv = -2;
         private int userKey => Project.key;
 
@@ -1054,13 +1057,81 @@ namespace OpenUtau.App.ViewModels {
         public void OnNext(UCommand cmd, bool isUndo) {
             if (cmd is UNotification notif) {
                 if (cmd is LoadPartNotification loadPart) {
+                    Interlocked.Increment(ref viewportRestoreVersion);
                     LoadPart(loadPart.part, loadPart.project);
                     double tickOffset = loadPart.tick - loadPart.part.position - Bounds.Width / TickWidth / 2;
                     TickOffset = Math.Clamp(tickOffset, 0, HScrollBarMax);
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
                 } else if (cmd is LoadProjectNotification) {
+                    var restoreVersion = Interlocked.Increment(ref viewportRestoreVersion);
+                    int previousPartIndex = Part != null ? Project.parts.IndexOf(Part) : -1;
+                    int? previousTrackNo = Part?.trackNo;
+                    int? previousPartPosition = Part?.position;
+                    int? previousPartDuration = Part?.duration;
+                    int? previousPartEnd = Part?.End;
+                    string? previousPartName = Part?.name;
+                    double previousTickWidth = TickWidth;
+                    double previousTrackHeight = TrackHeight;
+                    double previousTickOffset = TickOffset;
+                    double previousTrackOffset = TrackOffset;
                     UnloadPart();
                     LoadPortrait(null, null);
+                    if (previousTrackNo.HasValue && previousPartPosition.HasValue && previousPartDuration.HasValue) {
+                        var voiceParts = Project.parts
+                            .OfType<UVoicePart>()
+                            .ToList();
+                        UVoicePart? matchedPart = null;
+
+                        if (previousPartIndex >= 0 && previousPartIndex < Project.parts.Count) {
+                            matchedPart = Project.parts[previousPartIndex] as UVoicePart;
+                            if (matchedPart != null && matchedPart.trackNo != previousTrackNo.Value) {
+                                matchedPart = null;
+                            }
+                        }
+
+                        matchedPart ??= voiceParts
+                            .OfType<UVoicePart>()
+                            .FirstOrDefault(p =>
+                                p.trackNo == previousTrackNo.Value &&
+                                p.position == previousPartPosition.Value &&
+                                p.duration == previousPartDuration.Value &&
+                                p.name == previousPartName);
+                        matchedPart ??= voiceParts
+                            .FirstOrDefault(p =>
+                                p.trackNo == previousTrackNo.Value &&
+                                p.name == previousPartName &&
+                                p.duration == previousPartDuration.Value);
+                        matchedPart ??= voiceParts
+                            .FirstOrDefault(p =>
+                                p.trackNo == previousTrackNo.Value &&
+                                p.name == previousPartName);
+                        matchedPart ??= voiceParts
+                            .Where(p => p.trackNo == previousTrackNo.Value)
+                            .OrderByDescending(p => {
+                                if (!previousPartEnd.HasValue) {
+                                    return 0;
+                                }
+                                var overlapStart = Math.Max(previousPartPosition.Value, p.position);
+                                var overlapEnd = Math.Min(previousPartEnd.Value, p.End);
+                                return Math.Max(0, overlapEnd - overlapStart);
+                            })
+                            .ThenBy(p => Math.Abs(p.position - previousPartPosition.Value))
+                            .FirstOrDefault();
+                        if (matchedPart != null) {
+                            LoadPart(matchedPart, Project);
+                            TickWidth = previousTickWidth;
+                            TrackHeight = previousTrackHeight;
+                            TickOffset = previousTickOffset;
+                            TrackOffset = previousTrackOffset;
+                            Dispatcher.UIThread.Post(() => {
+                                if (restoreVersion != Volatile.Read(ref viewportRestoreVersion)) {
+                                    return;
+                                }
+                                TickOffset = Math.Clamp(previousTickOffset, 0, HScrollBarMax);
+                                TrackOffset = Math.Clamp(previousTrackOffset, 0, VScrollBarMax);
+                            });
+                        }
+                    }
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
                 } else if (cmd is SelectExpressionNotification selectExp) {
                     SecondaryKey = PrimaryKey;
@@ -1068,7 +1139,8 @@ namespace OpenUtau.App.ViewModels {
                     PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTick) {
                     SetPlayPos(setPlayPosTick.playPosTick, setPlayPosTick.waitingRendering);
-                    if (!setPlayPosTick.pause || Preferences.Default.LockStartTime == 1) {
+                    if (!setPlayPosTick.resetByProjectLoad &&
+                        (!setPlayPosTick.pause || Preferences.Default.LockStartTime == 1)) {
                         MaybeAutoScroll(PlayPosX);
                     }
                 } else if (cmd is FocusNoteNotification focusNote) {

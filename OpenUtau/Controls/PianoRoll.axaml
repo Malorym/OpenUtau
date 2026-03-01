@@ -171,6 +171,15 @@
           </ContextMenu>
         </c:NotesCanvas.ContextMenu>
       </c:NotesCanvas>
+      <c:CollaboratorCursorOverlay Grid.Row="3" Grid.Column="1"
+                   TickWidth="{Binding NotesViewModel.TickWidth}"
+                   TrackHeight="{Binding NotesViewModel.TrackHeight}"
+                   TickOffset="{Binding NotesViewModel.TickOffset}"
+                   TickBase="{Binding NotesViewModel.Part.position}"
+                   TrackOffset="{Binding NotesViewModel.TrackOffset}"
+                   UseToneForY="True"
+                   UsePartTickBase="True"
+                   IsHitTestVisible="False"/>
       <Canvas Grid.Row="3" Grid.Column="1" IsHitTestVisible="False" ClipToBounds="True">
         <Rectangle Name="PlayPosHighlight"
                    Width="{Binding NotesViewModel.PlayPosHighlightWidth, Mode=OneWay}"

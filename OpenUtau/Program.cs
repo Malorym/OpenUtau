@@ -23,7 +23,11 @@ namespace OpenUtau.App {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             InitLogging();
             string processName = Process.GetCurrentProcess().ProcessName;
-            if (processName != "dotnet") {
+            // Temporary: local collaboration testing
+            bool allowMultiInstance =
+                string.Equals(Environment.GetEnvironmentVariable("OU_ALLOW_MULTI_INSTANCE"), "1", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(Environment.GetEnvironmentVariable("OU_ALLOW_MULTI_INSTANCE"), "true", StringComparison.OrdinalIgnoreCase);
+            if (!allowMultiInstance && processName != "dotnet") {
                 var exists = Process.GetProcessesByName(processName).Count() > 1;
                 if (exists) {
                     Log.Information($"Process {processName} already open. Exiting.");

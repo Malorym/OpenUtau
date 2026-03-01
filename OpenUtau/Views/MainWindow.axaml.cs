@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Reactive;
 using System.Reactive.Concurrency;
 using System.Threading;
@@ -19,6 +22,7 @@ using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
 using OpenUtau.Core;
 using OpenUtau.Core.Analysis.Some;
+using OpenUtau.Core.Collaboration;
 using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
@@ -657,6 +661,156 @@ namespace OpenUtau.App.Views {
             }
         }
 
+        async void OnMenuCollabHost(object sender, RoutedEventArgs args) {
+            var displayName = await PromptCollabDisplayNameAsync();
+            if (displayName == null) {
+                return;
+            }
+            bool started = await CollaborationManager.Inst.StartLocalSessionAsync(displayName, 28080);
+            if (started) {
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, "Collaboration host started at 127.0.0.1:28080"));
+            } else {
+                _ = await MessageBox.ShowError(this, new Exception("Failed to start collaboration host session on port 28080."));
+            }
+        }
+
+        async void OnMenuCollabCopyAddress(object sender, RoutedEventArgs args) {
+            var state = CollaborationManager.Inst.State;
+            if (state.LocalRole != CollaborationRole.Host || state.ConnectionState != CollaborationConnectionState.Hosting) {
+                _ = await MessageBox.Show(
+                    this,
+                    "You are not currently hosting a collaboration session.",
+                    "Collaboration",
+                    MessageBox.MessageBoxButtons.Ok);
+                return;
+            }
+            string endpoint = $"{GetPreferredHostIPv4()}:28080";
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard == null) {
+                _ = await MessageBox.Show(
+                    this,
+                    $"Could not access clipboard. Host address: {endpoint}",
+                    "Collaboration",
+                    MessageBox.MessageBoxButtons.Ok);
+                return;
+            }
+            await clipboard.SetTextAsync(endpoint);
+            DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Copied join address: {endpoint}"));
+        }
+
+        void OnMenuCollabJoin(object sender, RoutedEventArgs args) {
+            var dialog = new TypeInDialog {
+                Title = "Join Local Session",
+            };
+            dialog.SetPrompt("Enter host:port (example: 127.0.0.1:28080)");
+            dialog.SetText("127.0.0.1:28080");
+            dialog.onFinish = async s => {
+                if (!TryParseHostPort(s, out string host, out int port)) {
+                    _ = await MessageBox.Show(
+                        this,
+                        "Invalid endpoint. Use format host:port, e.g. 127.0.0.1:28080",
+                        "Collaboration",
+                        MessageBox.MessageBoxButtons.Ok);
+                    return;
+                }
+                var displayName = await PromptCollabDisplayNameAsync();
+                if (displayName == null) {
+                    return;
+                }
+                bool joined = await CollaborationManager.Inst.JoinLocalSessionAsync(host, port, displayName);
+                if (joined) {
+                    DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Joined collaboration session at {host}:{port}"));
+                } else {
+                    _ = await MessageBox.ShowError(this, new Exception($"Failed to join collaboration session at {host}:{port}."));
+                }
+            };
+            dialog.ShowDialog(this);
+        }
+
+        private async Task<string?> PromptCollabDisplayNameAsync() {
+            var tcs = new TaskCompletionSource<string?>();
+            var dialog = new TypeInDialog {
+                Title = "Collaboration Display Name",
+                Height = 140,
+            };
+            dialog.SetPrompt("Enter your display name for this collaboration session");
+            dialog.SetText("Unknown");
+            dialog.onFinish = input => {
+                var value = string.IsNullOrWhiteSpace(input) ? "Unknown" : input.Trim();
+                tcs.TrySetResult(value);
+            };
+            dialog.Closed += (_, __) => {
+                if (!tcs.Task.IsCompleted) {
+                    tcs.TrySetResult(null);
+                }
+            };
+            await dialog.ShowDialog(this);
+            return await tcs.Task;
+        }
+
+        void OnMenuCollabLeave(object sender, RoutedEventArgs args) {
+            CollaborationManager.Inst.LeaveSession();
+            DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, "Collaboration session left."));
+        }
+
+        private static bool TryParseHostPort(string input, out string host, out int port) {
+            host = string.Empty;
+            port = 0;
+            if (string.IsNullOrWhiteSpace(input)) {
+                return false;
+            }
+            var parts = input.Trim().Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length != 2) {
+                return false;
+            }
+            host = parts[0];
+            if (string.IsNullOrWhiteSpace(host)) {
+                return false;
+            }
+            if (!int.TryParse(parts[1], out port)) {
+                return false;
+            }
+            return port is > 0 and <= 65535;
+        }
+
+        private static string GetPreferredHostIPv4() {
+            var all = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(ni => ni.OperationalStatus == OperationalStatus.Up && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
+                .Where(addr => addr.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(addr.Address))
+                .Select(addr => addr.Address)
+                .Distinct()
+                .ToList();
+
+            var tailscale = all.FirstOrDefault(IsTailscaleCGNAT);
+            if (tailscale != null) {
+                return tailscale.ToString();
+            }
+
+            var privateLan = all.FirstOrDefault(IsPrivateIPv4);
+            if (privateLan != null) {
+                return privateLan.ToString();
+            }
+
+            return all.FirstOrDefault()?.ToString() ?? "127.0.0.1";
+        }
+
+        private static bool IsTailscaleCGNAT(IPAddress ip) {
+            var bytes = ip.GetAddressBytes();
+            return bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127;
+        }
+
+        private static bool IsPrivateIPv4(IPAddress ip) {
+            var bytes = ip.GetAddressBytes();
+            if (bytes[0] == 10) {
+                return true;
+            }
+            if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) {
+                return true;
+            }
+            return bytes[0] == 192 && bytes[1] == 168;
+        }
+
         void OnMenuFullScreen(object sender, RoutedEventArgs args) {
             this.WindowState = this.WindowState == WindowState.FullScreen
                 ? WindowState.Normal
@@ -1011,15 +1165,22 @@ namespace OpenUtau.App.Views {
                 args.Pointer.Capture(control);
                 viewModel.TracksViewModel.PointToLineTick(point.Position, out int left, out int right);
                 viewModel.PlaybackViewModel.MovePlayPos(left);
+                CollaborationManager.Inst.UpdateLocalCursor(trackNo: null, partNo: null, tick: left, tone: null,
+                    isClicking: true);
             } else if (point.Properties.IsRightButtonPressed) {
                 int tick = viewModel.TracksViewModel.PointToTick(point.Position);
                 viewModel.RefreshTimelineContextMenu(tick);
+                CollaborationManager.Inst.UpdateLocalCursor(trackNo: null, partNo: null, tick: tick, tone: null,
+                    isClicking: true);
             }
         }
 
         public void TimelinePointerMoved(object sender, PointerEventArgs args) {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
+            int tick = viewModel.TracksViewModel.PointToTick(point.Position);
+            CollaborationManager.Inst.UpdateLocalCursor(trackNo: null, partNo: null, tick: tick, tone: null,
+                isClicking: point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed);
             if (point.Properties.IsLeftButtonPressed) {
                 viewModel.TracksViewModel.PointToLineTick(point.Position, out int left, out int right);
                 viewModel.PlaybackViewModel.MovePlayPos(left);
@@ -1029,12 +1190,26 @@ namespace OpenUtau.App.Views {
 
         public void TimelinePointerReleased(object sender, PointerReleasedEventArgs args) {
             args.Pointer.Capture(null);
+            CollaborationManager.Inst.UpdateLocalCursor(trackNo: null, partNo: null, tick: null, tone: null,
+                isClicking: false);
         }
 
         public void PartsCanvasPointerPressed(object sender, PointerPressedEventArgs args) {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
             var hitControl = control.InputHitTest(point.Position);
+            int partTick = viewModel.TracksViewModel.PointToTick(point.Position);
+            int trackNo = viewModel.TracksViewModel.PointToTrackNo(point.Position);
+            int? partNo = null;
+            if (hitControl is PartControl initialPartControl) {
+                int index = DocManager.Inst.Project.parts.IndexOf(initialPartControl.part);
+                if (index >= 0) {
+                    partNo = index;
+                }
+            }
+            CollaborationManager.Inst.UpdateLocalCursor(trackNo, partNo, partTick, tone: null,
+                trackPosition: GetTrackPosition(point.Position),
+                isClicking: true);
             if (partEditState != null) {
                 return;
             }
@@ -1104,11 +1279,24 @@ namespace OpenUtau.App.Views {
         public void PartsCanvasPointerMoved(object sender, PointerEventArgs args) {
             var control = (Control)sender;
             var point = args.GetCurrentPoint(control);
+            int partTick = viewModel.TracksViewModel.PointToTick(point.Position);
+            int trackNo = viewModel.TracksViewModel.PointToTrackNo(point.Position);
+            int? partNo = null;
+            var hoveredControl = control.InputHitTest(point.Position);
+            if (hoveredControl is PartControl hoveredPartControl) {
+                int index = DocManager.Inst.Project.parts.IndexOf(hoveredPartControl.part);
+                if (index >= 0) {
+                    partNo = index;
+                }
+            }
+            CollaborationManager.Inst.UpdateLocalCursor(trackNo, partNo, partTick, tone: null,
+                trackPosition: GetTrackPosition(point.Position),
+                isClicking: point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed);
             if (partEditState != null) {
                 partEditState.Update(point.Pointer, point.Position);
                 return;
             }
-            var hitControl = control.InputHitTest(point.Position);
+            var hitControl = hoveredControl;
             if (hitControl is PartControl partControl) {
                 bool isVoice = partControl.part is UVoicePart;
                 bool isWave = partControl.part is UWavePart;
@@ -1138,11 +1326,17 @@ namespace OpenUtau.App.Views {
                 partEditState = null;
                 Cursor = null;
             }
+            CollaborationManager.Inst.UpdateLocalCursor(trackNo: null, partNo: null, tick: null, tone: null,
+                isClicking: false);
             if (openPianoRollWindow) {
                 pianoRollWindow?.Show();
                 pianoRollWindow?.Activate();
                 openPianoRollWindow = false;
             }
+        }
+
+        private double GetTrackPosition(Point position) {
+            return position.Y / viewModel.TracksViewModel.TrackHeight + viewModel.TracksViewModel.TrackOffset;
         }
 
         public async void PartsCanvasDoubleTapped(object sender, TappedEventArgs args) {

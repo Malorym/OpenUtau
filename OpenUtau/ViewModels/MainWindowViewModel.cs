@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using DynamicData.Binding;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
+using OpenUtau.Core.Collaboration;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using ReactiveUI;
@@ -85,6 +86,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public bool CanRedo { get; set; } = false;
         [Reactive] public string UndoText { get; set; } = ThemeManager.GetString("menu.edit.undo");
         [Reactive] public string RedoText { get; set; } = ThemeManager.GetString("menu.edit.redo");
+        [Reactive] public string CollaborationStatus { get; set; } = "Collab: disabled";
 
         private ObservableCollectionExtended<MenuItemViewModel> openRecentMenuItems
             = new ObservableCollectionExtended<MenuItemViewModel>();
@@ -128,6 +130,8 @@ namespace OpenUtau.App.ViewModels {
                 TracksViewModel.DeleteSelectedParts();
             });
             DocManager.Inst.AddSubscriber(this);
+            CollaborationManager.Inst.StateChanged += OnCollaborationStateChanged;
+            CollaborationStatus = CollaborationManager.Inst.State.StatusText;
 
             this.WhenAnyValue(vm => vm.ShowPianoRoll)
                 .Subscribe(x => {
@@ -457,12 +461,19 @@ namespace OpenUtau.App.ViewModels {
                     ProgressText = progressBarNotification.Info;
                 });
             } else if (cmd is LoadProjectNotification loadProject) {
+                Page = 1;
                 Preferences.AddRecentFileIfEnabled(loadProject.project.FilePath);
             } else if (cmd is SaveProjectNotification saveProject) {
                 Preferences.AddRecentFileIfEnabled(saveProject.Path);
             }
             SetUndoState();
             this.RaisePropertyChanged(nameof(Title));
+        }
+
+        private void OnCollaborationStateChanged(CollaborationSessionState state) {
+            Dispatcher.UIThread.Post(() => {
+                CollaborationStatus = state.StatusText;
+            });
         }
 
         #endregion
