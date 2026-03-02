@@ -212,6 +212,7 @@ namespace OpenUtau.Core.Collaboration {
             });
             var local = collaborators.FirstOrDefault(c => c.ParticipantId == previous.LocalParticipantId);
             if (local != null) {
+                // TODO(collab): Cursor updates are currently sent on every state change, need to maybe optimize with rate-limiting/coalescing (e.g. 20-30Hz, send latest only)?
                 transport?.BroadcastCursor(local);
             }
         }
@@ -323,7 +324,9 @@ namespace OpenUtau.Core.Collaboration {
                 lastAppliedSnapshotHash = snapshotHash;
                 lastSentSnapshotHash = snapshotHash;
                 suppressOutgoingProjectSync = true;
+                var localProject = DocManager.Inst.Project;
                 var project = Yaml.DefaultDeserializer.Deserialize<UProject>(projectYaml);
+                PreserveLocalTrackSingerAssignments(project, localProject);
                 OpenUtau.Core.Format.Ustx.AddDefaultExpressions(project);
                 project.Saved = false;
                 project.AfterLoad();
@@ -481,6 +484,7 @@ namespace OpenUtau.Core.Collaboration {
                 return;
             }
             if (cmd is PreRenderNotification || cmd is LoadProjectNotification) {
+                // TODO(collab): Replace full-project snapshot sync in future
                 QueueProjectSnapshotBroadcast();
             }
         }
@@ -529,6 +533,35 @@ namespace OpenUtau.Core.Collaboration {
             }
             var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(snapshot));
             return Convert.ToHexString(bytes);
+        }
+
+        private static void PreserveLocalTrackSingerAssignments(UProject incomingProject, UProject? localProject) {
+            if (incomingProject?.tracks == null || localProject?.tracks == null) {
+                return;
+            }
+            var count = Math.Min(incomingProject.tracks.Count, localProject.tracks.Count);
+            for (int index = 0; index < count; index++) {
+                var incomingTrack = incomingProject.tracks[index];
+                var localTrack = localProject.tracks[index];
+                if (incomingTrack == null || localTrack == null) {
+                    continue;
+                }
+                incomingTrack.singer = localTrack.singer;
+                incomingTrack.Singer = localTrack.Singer;
+                incomingTrack.phonemizer = localTrack.phonemizer;
+                incomingTrack.Phonemizer = localTrack.Phonemizer;
+                if (incomingTrack.RendererSettings == null) {
+                    incomingTrack.RendererSettings = new URenderSettings();
+                }
+                if (localTrack.RendererSettings != null) {
+                    incomingTrack.RendererSettings.renderer = localTrack.RendererSettings.renderer;
+                    incomingTrack.RendererSettings.resampler = localTrack.RendererSettings.resampler;
+                    incomingTrack.RendererSettings.wavtool = localTrack.RendererSettings.wavtool;
+                    incomingTrack.RendererSettings.Renderer = localTrack.RendererSettings.Renderer;
+                    incomingTrack.RendererSettings.Resampler = localTrack.RendererSettings.Resampler;
+                    incomingTrack.RendererSettings.Wavtool = localTrack.RendererSettings.Wavtool;
+                }
+            }
         }
 
         private void UpdateState(CollaborationSessionState newState) {
